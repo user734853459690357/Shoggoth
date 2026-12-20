@@ -15,7 +15,7 @@ shoggoth-engine = { path = "engine" }
 # The Win32 shell only builds for Windows; on Linux the binary is a stub, so
 # `cargo test --target x86_64-unknown-linux-gnu` covers the whole workspace.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.101", features = [
+windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_Security",

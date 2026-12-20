@@ -11,8 +11,10 @@ rustup target add x86_64-pc-windows-gnu
 sudo apt install gcc-mingw-w64-x86-64 build-essential
 ```
 
+`build-essential` is needed for every build: the `windows` crate's proc macros compile and run on Linux.
+
 - `cargo run`: builds for Windows and starts `shoggoth.exe` on the Windows host. Debug logs print in this terminal, and Ctrl+C quits.
-- `cargo t`: runs every test on Linux, without Windows (needs `build-essential` for the Linux linker).
+- `cargo t`: runs every test on Linux, without Windows.
 - `cargo test`: runs the same tests as Windows exes, through WSL interop.
 
 ## Repo map

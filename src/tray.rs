@@ -1,16 +1,15 @@
 //! The tray icon and its menu, on the main thread's Win32 message loop.
 
-use std::mem::{size_of, zeroed};
-use std::ptr::{null, null_mut};
+use std::mem::size_of;
+use std::ptr::null_mut;
 use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
 
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows_sys::Win32::System::Console::{CTRL_BREAK_EVENT, CTRL_C_EVENT, CTRL_CLOSE_EVENT, SetConsoleCtrlHandler};
-use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::UI::Shell::{NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW};
-use windows_sys::Win32::UI::WindowsAndMessaging::*;
-use windows_sys::core::BOOL;
-use windows_sys::w;
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::System::Console::{CTRL_BREAK_EVENT, CTRL_C_EVENT, CTRL_CLOSE_EVENT, SetConsoleCtrlHandler};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Shell::{NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW};
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::{BOOL, w};
 
 /// The message Windows sends the tray window when the icon is clicked.
 const WM_TRAY: u32 = WM_APP + 1;
@@ -25,41 +24,54 @@ static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 
 /// Shows the tray icon and runs the message loop until the user picks Quit.
 pub fn run() {
+    if let Err(e) = try_run() {
+        log!("Tray failed: {e}");
+    }
+}
+
+fn try_run() -> windows::core::Result<()> {
     unsafe {
-        let instance = GetModuleHandleW(null());
+        let instance = GetModuleHandleW(None)?.into();
         let class = w!("Shoggoth.Tray");
-        let wc = WNDCLASSW { lpfnWndProc: Some(window_proc), hInstance: instance, lpszClassName: class, ..zeroed() };
+        let wc = WNDCLASSW { lpfnWndProc: Some(window_proc), hInstance: instance, lpszClassName: class, ..Default::default() };
         if RegisterClassW(&wc) == 0 {
-            log!("RegisterClassW failed");
-            return;
+            return Err(windows::core::Error::from_thread());
         }
         TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Ordering::Relaxed);
 
         // A hidden top-level window: it is never shown, but unlike a
         // message-only window it receives the TaskbarCreated broadcast.
-        let hwnd = CreateWindowExW(0, class, w!("Shoggoth"), WS_OVERLAPPED, 0, 0, 0, 0, null_mut(), null_mut(), instance, null());
-        if hwnd.is_null() {
-            log!("CreateWindowExW failed");
-            return;
-        }
-        WINDOW.store(hwnd, Ordering::Relaxed);
+        let hwnd = CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            class,
+            w!("Shoggoth"),
+            WS_OVERLAPPED,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            Some(instance),
+            None,
+        )?;
+        WINDOW.store(hwnd.0, Ordering::Relaxed);
         add_icon(hwnd);
-        SetConsoleCtrlHandler(Some(on_console_ctrl), 1);
+        if let Err(e) = SetConsoleCtrlHandler(Some(on_console_ctrl), true) {
+            log!("SetConsoleCtrlHandler failed: {e}");
+        }
 
-        let mut msg: MSG = zeroed();
-        while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
-            TranslateMessage(&msg);
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
     }
+    Ok(())
 }
 
 fn icon_data(hwnd: HWND) -> NOTIFYICONDATAW {
-    let mut data: NOTIFYICONDATAW = unsafe { zeroed() };
-    data.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
-    data.hWnd = hwnd;
-    data.uID = ICON_ID;
-    data
+    NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd, uID: ICON_ID, ..Default::default() }
 }
 
 fn add_icon(hwnd: HWND) {
@@ -67,31 +79,31 @@ fn add_icon(hwnd: HWND) {
     data.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     data.uCallbackMessage = WM_TRAY;
     // The stock application icon until #24 embeds Shoggoth's own.
-    data.hIcon = unsafe { LoadIconW(null_mut(), IDI_APPLICATION) };
+    data.hIcon = unsafe { LoadIconW(None, IDI_APPLICATION) }.unwrap_or_default();
     let tip: Vec<u16> = "Shoggoth".encode_utf16().collect();
     data.szTip[..tip.len()].copy_from_slice(&tip);
-    if unsafe { Shell_NotifyIconW(NIM_ADD, &data) } == 0 {
+    if !unsafe { Shell_NotifyIconW(NIM_ADD, &data) }.as_bool() {
         log!("Shell_NotifyIconW(NIM_ADD) failed");
     }
 }
 
 fn remove_icon(hwnd: HWND) {
-    unsafe { Shell_NotifyIconW(NIM_DELETE, &icon_data(hwnd)) };
+    let _ = unsafe { Shell_NotifyIconW(NIM_DELETE, &icon_data(hwnd)) };
 }
 
 fn show_menu(hwnd: HWND) {
     unsafe {
-        let menu = CreatePopupMenu();
-        AppendMenuW(menu, MF_STRING, MENU_QUIT, w!("Quit"));
-        let mut at = POINT { x: 0, y: 0 };
-        GetCursorPos(&mut at);
+        let Ok(menu) = CreatePopupMenu() else { return };
+        let _ = AppendMenuW(menu, MF_STRING, MENU_QUIT, w!("Quit"));
+        let mut at = POINT::default();
+        let _ = GetCursorPos(&mut at);
         // Without this the menu doesn't close when the user clicks elsewhere.
-        SetForegroundWindow(hwnd);
-        let picked = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, 0, hwnd, null());
-        PostMessageW(hwnd, WM_NULL, 0, 0);
-        DestroyMenu(menu);
-        if picked as usize == MENU_QUIT {
-            DestroyWindow(hwnd);
+        let _ = SetForegroundWindow(hwnd);
+        let picked = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, None, hwnd, None);
+        let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
+        let _ = DestroyMenu(menu);
+        if picked.0 as usize == MENU_QUIT {
+            let _ = DestroyWindow(hwnd);
         }
     }
 }
@@ -99,24 +111,24 @@ fn show_menu(hwnd: HWND) {
 unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
         WM_TRAY => {
-            let mouse = (lparam & 0xFFFF) as u32;
+            let mouse = (lparam.0 & 0xFFFF) as u32;
             if mouse == WM_RBUTTONUP || mouse == WM_CONTEXTMENU {
                 show_menu(hwnd);
             }
-            0
+            LRESULT(0)
         }
         WM_CLOSE => {
-            unsafe { DestroyWindow(hwnd) };
-            0
+            let _ = unsafe { DestroyWindow(hwnd) };
+            LRESULT(0)
         }
         WM_DESTROY => {
             remove_icon(hwnd);
             unsafe { PostQuitMessage(0) };
-            0
+            LRESULT(0)
         }
         _ if msg != 0 && msg == TASKBAR_CREATED.load(Ordering::Relaxed) => {
             add_icon(hwnd);
-            0
+            LRESULT(0)
         }
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
     }
@@ -127,10 +139,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
 unsafe extern "system" fn on_console_ctrl(kind: u32) -> BOOL {
     if matches!(kind, CTRL_C_EVENT | CTRL_BREAK_EVENT | CTRL_CLOSE_EVENT) {
         let hwnd = WINDOW.load(Ordering::Relaxed);
-        if !hwnd.is_null() {
-            unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
-            return 1;
+        if !hwnd.is_null() && unsafe { PostMessageW(Some(HWND(hwnd)), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok() {
+            return true.into();
         }
     }
-    0
+    false.into()
 }
