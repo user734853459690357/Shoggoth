@@ -37,7 +37,7 @@ pub fn spawn() -> Worker {
         .name("worker".into())
         .spawn(move || {
             let layouts = Installed::read();
-            let mut engine = Engine::new(ports::windows_ports(layouts));
+            let mut engine = Engine::new(ports::windows_ports(layouts.clone()));
             let injector = Injector::new(layouts);
             for message in rx {
                 match message {

@@ -1,7 +1,7 @@
 mod common;
 
-use common::{TestKeyTables, test_engine, typed, typed_on};
-use shoggoth_engine::{Action, Event, Layout, Renderer};
+use common::{TestKeyTables, test_engine, type_word_then_space, typed, typed_on};
+use shoggoth_engine::{Action, Layout, Renderer};
 
 /// Guards the fake renderer against drift: these renderings are what Windows
 /// types for the same keys (examples from issues #5 and the spike, #6).
@@ -20,22 +20,7 @@ fn test_key_tables_type_what_windows_types() {
 #[test]
 fn a_word_typed_in_its_correct_layout_is_left_alone() {
     let mut engine = test_engine();
-    let mut actions = Vec::new();
-    for key in typed("hello") {
-        actions.extend(engine.handle(Event::Key(key)));
-    }
-    actions.extend(engine.handle(Event::Space));
-    assert_eq!(actions, vec![]);
-}
-
-/// Types each keystroke, then Space, and returns every action the Engine asked for.
-fn type_word_then_space(engine: &mut shoggoth_engine::Engine, keys: Vec<shoggoth_engine::Keystroke>) -> Vec<Action> {
-    let mut actions = Vec::new();
-    for key in keys {
-        actions.extend(engine.handle(Event::Key(key)));
-    }
-    actions.extend(engine.handle(Event::Space));
-    actions
+    assert_eq!(type_word_then_space(&mut engine, typed("hello")), vec![]);
 }
 
 #[test]

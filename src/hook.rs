@@ -7,7 +7,7 @@
 
 use std::cell::RefCell;
 
-use shoggoth_engine::{Event, Keystroke};
+use shoggoth_engine::{Event, Keystroke, Layout};
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -18,14 +18,9 @@ use crate::worker::Events;
 
 struct State {
     events: Events,
-    left_shift: bool,
-    right_shift: bool,
     caps_lock: bool,
-    /// Right Alt, which is AltGr on the uk Layout.
-    altgr: bool,
-    ctrl: bool,
-    alt: bool,
-    win: bool,
+    /// Whether Caps Lock is held, so its auto-repeat doesn't toggle again.
+    caps_lock_held: bool,
 }
 
 thread_local! {
@@ -39,16 +34,7 @@ pub struct Hook(HHOOK);
 pub fn install(events: Events) -> windows::core::Result<Hook> {
     let caps_lock = unsafe { GetKeyState(VK_CAPITAL.0.into()) } & 1 != 0;
     STATE.with_borrow_mut(|state| {
-        *state = Some(State {
-            events,
-            left_shift: false,
-            right_shift: false,
-            caps_lock,
-            altgr: false,
-            ctrl: false,
-            alt: false,
-            win: false,
-        })
+        *state = Some(State { events, caps_lock, caps_lock_held: false })
     });
     let hook = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(callback), None, 0) }?;
     Ok(Hook(hook))
@@ -81,38 +67,48 @@ unsafe extern "system" fn callback(code: i32, wparam: WPARAM, lparam: LPARAM) ->
 
 fn on_key(state: &mut State, key: &KBDLLHOOKSTRUCT, down: bool) {
     let vk = VIRTUAL_KEY(key.vkCode as u16);
-    match vk {
-        VK_LSHIFT => state.left_shift = down,
-        VK_RSHIFT => state.right_shift = down,
-        VK_RMENU => state.altgr = down,
-        VK_LMENU => state.alt = down,
-        VK_LCONTROL | VK_RCONTROL => state.ctrl = down,
-        VK_LWIN | VK_RWIN => state.win = down,
-        VK_CAPITAL if down => state.caps_lock = !state.caps_lock,
-        _ => {}
+    if vk == VK_CAPITAL {
+        if down && !state.caps_lock_held {
+            state.caps_lock = !state.caps_lock;
+        }
+        state.caps_lock_held = down;
     }
     if !down {
         return;
     }
+    // Modifiers are read as they are now, not tracked from their own events,
+    // so a key-up the hook never sees (e.g. Win+L) can't leave one stuck.
+    let held = |vk: VIRTUAL_KEY| unsafe { GetAsyncKeyState(vk.0.into()) } < 0;
+    let layout = layouts::foreground_layout();
+    // Right Alt is AltGr on uk, and plain Alt on en. AltGr also presses a fake
+    // left Ctrl, so Ctrl counts only without it.
+    let right_alt = held(VK_RMENU);
+    let altgr = right_alt && layout == Some(Layout::UK);
+    let chord = held(VK_LMENU)
+        || held(VK_LWIN)
+        || held(VK_RWIN)
+        || (right_alt && !altgr)
+        || (held(VK_CONTROL) && !altgr);
     if vk == VK_SPACE {
-        state.events.send(Event::Space);
+        // Win+Space, Alt+Space and the like are commands, not a word's end.
+        // Other chords and keys reset the word once the word boundaries (#17)
+        // arrive; until then they are not forwarded.
+        if !chord && !altgr {
+            state.events.send(Event::Space);
+        }
         return;
     }
-    // AltGr also presses a fake left Ctrl, so Ctrl alone counts as a chord
-    // only without AltGr. Chords and other keys reset the word once the word
-    // boundaries (#17) arrive; until then they are not forwarded.
-    let chord = state.alt || state.win || (state.ctrl && !state.altgr);
     if chord || !types_a_character(vk) {
         return;
     }
-    let Some(layout) = layouts::foreground() else { return };
+    let Some(layout) = layout else { return };
     state.events.send(Event::Key(Keystroke {
         layout,
         vk: vk.0,
         scan_code: key.scanCode as u16,
-        shift: state.left_shift || state.right_shift,
+        shift: held(VK_SHIFT),
         caps_lock: state.caps_lock,
-        altgr: state.altgr,
+        altgr,
     }));
 }
 
