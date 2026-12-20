@@ -15,7 +15,7 @@ sudo apt install gcc-mingw-w64-x86-64 build-essential
 - `cargo t`: runs every test on Linux, without Windows (needs `build-essential` for the Linux linker).
 - `cargo test`: runs the same tests as Windows exes, through WSL interop.
 
-## Layout
+## Repo map
 
 - `engine/`: the Engine, a Windows-free core that takes input events and returns actions. All behaviour is tested here, with fake ports.
 - `src/`: the thin Win32 shell (tray, single instance, worker thread; later the hook and injection). Checked by hand.

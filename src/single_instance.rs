@@ -9,17 +9,17 @@ use windows_sys::w;
 pub struct Instance(HANDLE);
 
 /// Claims the session's single Shoggoth slot, or returns `None` if another
-/// Shoggoth already holds it.
+/// Shoggoth may already hold it. If the slot can't even be checked, Shoggoth
+/// doesn't run: two hooks competing would be worse than none.
 pub fn claim() -> Option<Instance> {
     // "Local\": per session, so another signed-in user can run their own.
     let handle = unsafe { CreateMutexW(std::ptr::null(), 0, w!("Local\\Shoggoth.SingleInstance")) };
-    let already_running = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
+    let error = unsafe { GetLastError() };
     if handle.is_null() {
-        // Couldn't create the mutex at all: running unguarded beats not running.
-        log!("CreateMutexW failed ({}); running without the single-instance guard.", unsafe { GetLastError() });
-        return Some(Instance(handle));
+        log!("CreateMutexW failed ({error}).");
+        return None;
     }
-    if already_running {
+    if error == ERROR_ALREADY_EXISTS {
         unsafe { CloseHandle(handle) };
         return None;
     }
@@ -28,8 +28,6 @@ pub fn claim() -> Option<Instance> {
 
 impl Drop for Instance {
     fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe { CloseHandle(self.0) };
-        }
+        unsafe { CloseHandle(self.0) };
     }
 }

@@ -18,60 +18,56 @@ struct Key {
     uk_altgr: [Option<char>; 2],
 }
 
-const fn k(vk: u16, en: char, en_shift: char, uk: char, uk_shift: char) -> Key {
+const fn key(vk: u16, en: char, en_shift: char, uk: char, uk_shift: char) -> Key {
     Key { vk, en: [Some(en), Some(en_shift)], uk: [Some(uk), Some(uk_shift)], uk_altgr: [None, None] }
 }
 
 const KEYS: &[Key] = &[
-    k(0x41, 'a', 'A', 'ф', 'Ф'),
-    k(0x42, 'b', 'B', 'и', 'И'),
-    k(0x43, 'c', 'C', 'с', 'С'),
-    k(0x44, 'd', 'D', 'в', 'В'),
-    k(0x45, 'e', 'E', 'у', 'У'),
-    k(0x46, 'f', 'F', 'а', 'А'),
-    k(0x47, 'g', 'G', 'п', 'П'),
-    k(0x48, 'h', 'H', 'р', 'Р'),
-    k(0x49, 'i', 'I', 'ш', 'Ш'),
-    k(0x4A, 'j', 'J', 'о', 'О'),
-    k(0x4B, 'k', 'K', 'л', 'Л'),
-    k(0x4C, 'l', 'L', 'д', 'Д'),
-    k(0x4D, 'm', 'M', 'ь', 'Ь'),
-    k(0x4E, 'n', 'N', 'т', 'Т'),
-    k(0x4F, 'o', 'O', 'щ', 'Щ'),
-    k(0x50, 'p', 'P', 'з', 'З'),
-    k(0x51, 'q', 'Q', 'й', 'Й'),
-    k(0x52, 'r', 'R', 'к', 'К'),
-    k(0x53, 's', 'S', 'і', 'І'),
-    k(0x54, 't', 'T', 'е', 'Е'),
+    key(0x41, 'a', 'A', 'ф', 'Ф'),
+    key(0x42, 'b', 'B', 'и', 'И'),
+    key(0x43, 'c', 'C', 'с', 'С'),
+    key(0x44, 'd', 'D', 'в', 'В'),
+    key(0x45, 'e', 'E', 'у', 'У'),
+    key(0x46, 'f', 'F', 'а', 'А'),
+    key(0x47, 'g', 'G', 'п', 'П'),
+    key(0x48, 'h', 'H', 'р', 'Р'),
+    key(0x49, 'i', 'I', 'ш', 'Ш'),
+    key(0x4A, 'j', 'J', 'о', 'О'),
+    key(0x4B, 'k', 'K', 'л', 'Л'),
+    key(0x4C, 'l', 'L', 'д', 'Д'),
+    key(0x4D, 'm', 'M', 'ь', 'Ь'),
+    key(0x4E, 'n', 'N', 'т', 'Т'),
+    key(0x4F, 'o', 'O', 'щ', 'Щ'),
+    key(0x50, 'p', 'P', 'з', 'З'),
+    key(0x51, 'q', 'Q', 'й', 'Й'),
+    key(0x52, 'r', 'R', 'к', 'К'),
+    key(0x53, 's', 'S', 'і', 'І'),
+    key(0x54, 't', 'T', 'е', 'Е'),
     Key { vk: 0x55, en: [Some('u'), Some('U')], uk: [Some('г'), Some('Г')], uk_altgr: [Some('ґ'), Some('Ґ')] },
-    k(0x56, 'v', 'V', 'м', 'М'),
-    k(0x57, 'w', 'W', 'ц', 'Ц'),
-    k(0x58, 'x', 'X', 'ч', 'Ч'),
-    k(0x59, 'y', 'Y', 'н', 'Н'),
-    k(0x5A, 'z', 'Z', 'я', 'Я'),
-    k(0xDB, '[', '{', 'х', 'Х'), // VK_OEM_4
-    k(0xDD, ']', '}', 'ї', 'Ї'), // VK_OEM_6
-    k(0xBA, ';', ':', 'ж', 'Ж'), // VK_OEM_1
-    k(0xDE, '\'', '"', 'є', 'Є'), // VK_OEM_7
-    k(0xBC, ',', '<', 'б', 'Б'), // VK_OEM_COMMA
-    k(0xBE, '.', '>', 'ю', 'Ю'), // VK_OEM_PERIOD
-    k(0xBF, '/', '?', '.', ','), // VK_OEM_2
+    key(0x56, 'v', 'V', 'м', 'М'),
+    key(0x57, 'w', 'W', 'ц', 'Ц'),
+    key(0x58, 'x', 'X', 'ч', 'Ч'),
+    key(0x59, 'y', 'Y', 'н', 'Н'),
+    key(0x5A, 'z', 'Z', 'я', 'Я'),
+    key(0xDB, '[', '{', 'х', 'Х'), // VK_OEM_4
+    key(0xDD, ']', '}', 'ї', 'Ї'), // VK_OEM_6
+    key(0xBA, ';', ':', 'ж', 'Ж'), // VK_OEM_1
+    key(0xDE, '\'', '"', 'є', 'Є'), // VK_OEM_7
+    key(0xBC, ',', '<', 'б', 'Б'), // VK_OEM_COMMA
+    key(0xBE, '.', '>', 'ю', 'Ю'), // VK_OEM_PERIOD
+    key(0xBF, '/', '?', '.', ','), // VK_OEM_2
     Key { vk: 0xC0, en: [Some('`'), Some('~')], uk: [Some('\''), None], uk_altgr: [None, None] }, // VK_OEM_3
-    k(0x31, '1', '!', '1', '!'),
-    k(0x32, '2', '@', '2', '"'),
-    k(0x33, '3', '#', '3', '№'),
-    k(0x34, '4', '$', '4', ';'),
-    k(0x35, '5', '%', '5', '%'),
-    k(0x36, '6', '^', '6', ':'),
-    k(0x37, '7', '&', '7', '?'),
-    k(0x38, '8', '*', '8', '*'),
-    k(0x39, '9', '(', '9', '('),
-    k(0x30, '0', ')', '0', ')'),
+    key(0x31, '1', '!', '1', '!'),
+    key(0x32, '2', '@', '2', '"'),
+    key(0x33, '3', '#', '3', '№'),
+    key(0x34, '4', '$', '4', ';'),
+    key(0x35, '5', '%', '5', '%'),
+    key(0x36, '6', '^', '6', ':'),
+    key(0x37, '7', '&', '7', '?'),
+    key(0x38, '8', '*', '8', '*'),
+    key(0x39, '9', '(', '9', '('),
+    key(0x30, '0', ')', '0', ')'),
 ];
-
-fn is_letter(c: char) -> bool {
-    c.is_alphabetic()
-}
 
 /// Renders a keystroke the way Windows does: Caps Lock flips the case of
 /// letters only, and AltGr uses the AltGr row.
@@ -83,7 +79,7 @@ fn render_key(key: &Key, ks: &Keystroke, layout: Layout) -> Option<char> {
         _ => [None, None],
     };
     let base = row[0]?;
-    let shifted = if is_letter(base) { ks.shift ^ ks.caps_lock } else { ks.shift };
+    let shifted = if base.is_alphabetic() { ks.shift ^ ks.caps_lock } else { ks.shift };
     row[usize::from(shifted)]
 }
 

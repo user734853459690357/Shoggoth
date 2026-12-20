@@ -12,10 +12,6 @@ pub struct Layout(&'static str);
 impl Layout {
     pub const EN: Layout = Layout("en");
     pub const UK: Layout = Layout("uk");
-
-    pub fn name(self) -> &'static str {
-        self.0
-    }
 }
 
 /// One key press as the hook saw it, with the modifier state needed to render

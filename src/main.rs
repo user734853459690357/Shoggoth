@@ -29,7 +29,7 @@ mod worker;
 fn main() {
     // Held for the whole run: while it exists, later launches exit.
     let Some(_instance) = single_instance::claim() else {
-        log!("Shoggoth is already running; exiting.");
+        log!("Shoggoth is already running (or the single-instance check failed); exiting.");
         return;
     };
 
