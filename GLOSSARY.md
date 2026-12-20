@@ -40,6 +40,10 @@ _Avoid_: Undo, rollback, cancel
 Words the user doesn't want auto-converted; a word is added when the user **Reverts** its **Auto-conversion**.
 _Avoid_: Exception list, blacklist, ignore list
 
+**Excluded app**:
+An application where Shoggoth is fully off: no **Auto-conversion** and no **Manual conversion**.
+_Avoid_: Blacklisted app, ignored process
+
 **Layout switch**:
 Changing the active **Layout** without retyping anything; part of a **Conversion**, but also possible on its own.
 _Avoid_: Conversion, toggle
