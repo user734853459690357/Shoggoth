@@ -8,6 +8,10 @@ A Windows utility that notices words typed in the wrong keyboard layout and fixe
 A keyboard layout installed in Windows, such as English or Ukrainian.
 _Avoid_: Language, keyboard, input method
 
+**Language pack**:
+The detection data for one **Layout**: its word list and letter statistics.
+_Avoid_: Dictionary, model, language file
+
 **Wrong-layout word**:
 A word typed while the wrong **Layout** was active, e.g. `ghbdsn` instead of `привіт`.
 _Avoid_: Typo, mistyped word, gibberish
