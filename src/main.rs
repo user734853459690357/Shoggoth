@@ -1,0 +1,47 @@
+//! Shoggoth: notices words typed in the wrong keyboard Layout and fixes them.
+//!
+//! This binary is the Win32 shell around `shoggoth_engine`. Two threads:
+//! - the main thread owns the tray and the Win32 message loop (and, from
+//!   issue #13, the keyboard hook);
+//! - the worker thread owns the Engine and carries out its actions.
+
+/// Debug builds print to the console (the WSL terminal under `cargo run`).
+/// Release builds compile logging out entirely, so typed text can never reach
+/// a log.
+macro_rules! log {
+    ($($arg:tt)*) => {
+        if cfg!(debug_assertions) {
+            eprintln!($($arg)*);
+        }
+    };
+}
+
+#[cfg(windows)]
+mod ports;
+#[cfg(windows)]
+mod single_instance;
+#[cfg(windows)]
+mod tray;
+#[cfg(windows)]
+mod worker;
+
+#[cfg(windows)]
+fn main() {
+    // Held for the whole run: while it exists, later launches exit.
+    let Some(_instance) = single_instance::claim() else {
+        log!("Shoggoth is already running; exiting.");
+        return;
+    };
+
+    let worker = worker::spawn();
+    log!("Shoggoth started.");
+    tray::run(); // returns after Quit
+    worker.stop();
+    log!("Shoggoth stopped.");
+}
+
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("Shoggoth runs on Windows only. Use `cargo run` (it builds for Windows by default).");
+    std::process::exit(1);
+}

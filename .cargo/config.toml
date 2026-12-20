@@ -1,0 +1,11 @@
+# Cross-compile to Windows by default, so `cargo build` / `cargo run` produce
+# and launch the exe on the Windows host (decision in issue #10).
+[build]
+target = "x86_64-pc-windows-gnu"
+
+[target.x86_64-pc-windows-gnu]
+linker = "x86_64-w64-mingw32-gcc"
+
+[alias]
+# Run every test on Linux, without Windows: `cargo t`.
+t = "test --workspace --target x86_64-unknown-linux-gnu"

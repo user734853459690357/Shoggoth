@@ -1,0 +1,21 @@
+# Shoggoth
+
+A Windows utility that notices words typed in the wrong keyboard Layout and fixes them. See `GLOSSARY.md` for the vocabulary and issue #11 for the v1 spec.
+
+## Develop (from WSL2)
+
+Setup, once (see issue #10):
+
+```
+rustup target add x86_64-pc-windows-gnu
+sudo apt install gcc-mingw-w64-x86-64 build-essential
+```
+
+- `cargo run`: builds for Windows and starts `shoggoth.exe` on the Windows host. Debug logs print in this terminal, and Ctrl+C quits.
+- `cargo t`: runs every test on Linux, without Windows (needs `build-essential` for the Linux linker).
+- `cargo test`: runs the same tests as Windows exes, through WSL interop.
+
+## Layout
+
+- `engine/`: the Engine, a Windows-free core that takes input events and returns actions. All behaviour is tested here, with fake ports.
+- `src/`: the thin Win32 shell (tray, single instance, worker thread; later the hook and injection). Checked by hand.
