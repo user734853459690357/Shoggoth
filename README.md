@@ -20,4 +20,4 @@ sudo apt install gcc-mingw-w64-x86-64 build-essential
 ## Repo map
 
 - `engine/`: the Engine, a Windows-free core that takes input events and returns actions. All behaviour is tested here, with fake ports.
-- `src/`: the thin Win32 shell (tray, single instance, worker thread; later the hook and injection). Checked by hand.
+- `src/`: the thin Win32 shell (keyboard hook, `ToUnicodeEx` renderer, injector, tray, single instance, worker thread). Checked by hand.

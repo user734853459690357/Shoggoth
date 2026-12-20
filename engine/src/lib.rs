@@ -5,6 +5,8 @@
 //! Everything Windows-specific the Engine needs to ask is behind a port in
 //! [`Ports`], so tests run it with fakes.
 
+mod detector;
+
 /// A keyboard Layout installed in Windows. Each one will get a Language pack.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Layout(&'static str);
@@ -12,12 +14,17 @@ pub struct Layout(&'static str);
 impl Layout {
     pub const EN: Layout = Layout("en");
     pub const UK: Layout = Layout("uk");
+
+    /// Every Layout Shoggoth converts between.
+    pub const ALL: [Layout; 2] = [Layout::EN, Layout::UK];
 }
 
 /// One key press as the hook saw it, with the modifier state needed to render
 /// it faithfully under any Layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Keystroke {
+    /// The Layout that was active when the key was pressed.
+    pub layout: Layout,
     /// Windows virtual-key code.
     pub vk: u16,
     pub scan_code: u16,
@@ -34,10 +41,17 @@ pub enum Event {
     Space,
 }
 
-/// Something the Win32 shell should do. No variants yet: the first Auto-conversion
-/// (issue #13) adds them.
+/// Something the Win32 shell should do. A Conversion is three actions, in
+/// this order: [`Action::Backspace`], [`Action::SwitchLayout`], [`Action::Type`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Action {}
+pub enum Action {
+    /// Press Backspace `count` times.
+    Backspace { count: usize },
+    /// Make `Layout` the foreground window's active Layout.
+    SwitchLayout(Layout),
+    /// Type this text as Unicode characters, whatever the active Layout.
+    Type(String),
+}
 
 /// Renders keystrokes as the text they type under a Layout (`ToUnicodeEx` on
 /// Windows).
@@ -72,18 +86,44 @@ pub struct Ports {
 }
 
 pub struct Engine {
-    #[allow(dead_code)] // first read by the Auto-conversion in issue #13
     ports: Ports,
+    /// The keystrokes of the word being typed.
+    word: Vec<Keystroke>,
 }
 
 impl Engine {
     pub fn new(ports: Ports) -> Self {
-        Engine { ports }
+        Engine { ports, word: Vec::new() }
     }
 
     /// Reacts to one event and returns what the shell should do, in order.
     pub fn handle(&mut self, event: Event) -> Vec<Action> {
-        let _ = event;
-        Vec::new()
+        match event {
+            Event::Key(key) => {
+                self.word.push(key);
+                Vec::new()
+            }
+            Event::Space => {
+                let word = std::mem::take(&mut self.word);
+                self.auto_convert(&word)
+            }
+        }
+    }
+
+    /// The Auto-conversion for a word just ended with Space (already typed).
+    fn auto_convert(&self, word: &[Keystroke]) -> Vec<Action> {
+        let Some(current) = word.last().map(|key| key.layout) else { return Vec::new() };
+        let Some(other) = Layout::ALL.into_iter().find(|&layout| layout != current) else { return Vec::new() };
+        let typed = self.ports.renderer.render(word, current);
+        let candidate = self.ports.renderer.render(word, other);
+        if !detector::should_convert(&typed, current, &candidate, other) {
+            return Vec::new();
+        }
+        vec![
+            // The word and the space after it.
+            Action::Backspace { count: typed.chars().count() + 1 },
+            Action::SwitchLayout(other),
+            Action::Type(candidate + " "),
+        ]
     }
 }
