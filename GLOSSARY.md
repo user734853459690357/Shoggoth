@@ -32,6 +32,14 @@ _Avoid_: Auto-switch, autocorrect
 A **Conversion** the user triggers with a hotkey, applied to the last word or the selected text.
 _Avoid_: Hotkey switch, force convert
 
+**Revert**:
+Undoing the last **Conversion**: the typed text and the previous **Layout** come back.
+_Avoid_: Undo, rollback, cancel
+
+**Never-convert list**:
+Words the user doesn't want auto-converted; a word is added when the user **Reverts** its **Auto-conversion**.
+_Avoid_: Exception list, blacklist, ignore list
+
 **Layout switch**:
 Changing the active **Layout** without retyping anything; part of a **Conversion**, but also possible on its own.
 _Avoid_: Conversion, toggle
