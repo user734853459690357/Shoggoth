@@ -18,6 +18,11 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
 
 File issues only into the user's own repo. Never file into `mattpocock/skills` (the repo these skills come from) unless the user owns it. In a fork, `gh` can default to the upstream parent, so before the first `gh issue create` of a session, check the target with `gh repo view --json nameWithOwner` and confirm it with the user if it is not their repo.
 
+## Gotchas
+
+- **Projects (classic) error**: plain `gh issue view`/`gh pr view` and `gh issue edit`/`gh pr edit` can fail with "Projects (classic) is being deprecated". Read with `--json <fields>`; write with `gh api` (e.g. `gh api --method PATCH repos/<owner>/<repo>/pulls/<n> -f base=main`).
+- **Stacked pull requests**: retarget the dependent pull request to `main` before its base branch is deleted. Deleting the base branch (`gh pr merge --delete-branch`) closes the dependent pull request, and a closed pull request's base can't be changed until that branch is pushed back.
+
 ## Pull requests as a triage surface
 
 **PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_
