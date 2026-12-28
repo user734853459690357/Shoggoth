@@ -1,7 +1,7 @@
 mod common;
 
-use common::{test_engine, type_keys, type_word_then_space, typed, typed_on};
-use shoggoth_engine::{Action, Event, Layout};
+use common::{conversion, test_engine, type_keys, type_word_then_space, typed, typed_on};
+use shoggoth_engine::{Event, Layout};
 
 #[test]
 fn trailing_punctuation_that_is_a_letter_under_uk_converts_as_a_letter() {
@@ -9,7 +9,7 @@ fn trailing_punctuation_that_is_a_letter_under_uk_converts_as_a_letter() {
     let actions = type_word_then_space(&mut engine, typed("kj,"));
     assert_eq!(
         actions,
-        vec![Action::Backspace { count: 4 }, Action::SwitchLayout(Layout::UK), Action::Type("лоб ".into())]
+        conversion(4, Layout::UK, "лоб ")
     );
 }
 
@@ -19,7 +19,7 @@ fn each_candidate_strips_its_own_punctuation_for_scoring_and_keeps_it_when_retyp
     let actions = type_word_then_space(&mut engine, typed("ghbdsn?"));
     assert_eq!(
         actions,
-        vec![Action::Backspace { count: 8 }, Action::SwitchLayout(Layout::UK), Action::Type("привіт, ".into())]
+        conversion(8, Layout::UK, "привіт, ")
     );
 }
 
@@ -58,7 +58,7 @@ fn the_keys_typed_after_a_reset_make_a_fresh_word() {
         let actions = type_word_then_space(&mut engine, typed("ghbdsn"));
         assert_eq!(
             actions,
-            vec![Action::Backspace { count: 7 }, Action::SwitchLayout(Layout::UK), Action::Type("привіт ".into())],
+            conversion(7, Layout::UK, "привіт "),
             "after {reset:?}"
         );
     }
@@ -72,7 +72,7 @@ fn backspace_mid_word_removes_the_last_keystroke() {
     actions.extend(engine.handle(Event::Space));
     assert_eq!(
         actions,
-        vec![Action::Backspace { count: 7 }, Action::SwitchLayout(Layout::UK), Action::Type("привіт ".into())]
+        conversion(7, Layout::UK, "привіт ")
     );
 }
 
@@ -85,7 +85,7 @@ fn backspace_on_an_empty_word_does_nothing() {
     let actions = type_word_then_space(&mut engine, typed("ghbdsn"));
     assert_eq!(
         actions,
-        vec![Action::Backspace { count: 7 }, Action::SwitchLayout(Layout::UK), Action::Type("привіт ".into())]
+        conversion(7, Layout::UK, "привіт ")
     );
 }
 
@@ -101,12 +101,12 @@ fn an_altgr_letter_stays_in_the_word() {
     actions.extend(engine.handle(Event::Space));
     assert_eq!(
         actions,
-        vec![Action::Backspace { count: 6 }, Action::SwitchLayout(Layout::EN), Action::Type("hello ".into())]
+        conversion(6, Layout::EN, "hello ")
     );
 }
 
 /// `рук` typed on uk is `her` under en: a real word either way, so only the
-/// previous word's language decides.
+/// previous word's Layout decides.
 fn ambiguous_word() -> Vec<shoggoth_engine::Keystroke> {
     typed_on(Layout::UK, "рук")
 }
@@ -118,32 +118,40 @@ fn an_ambiguous_word_with_no_previous_word_is_left_alone() {
 }
 
 #[test]
-fn an_ambiguous_word_follows_the_previous_words_language() {
+fn an_ambiguous_word_follows_the_previous_words_layout() {
     let mut engine = test_engine();
     type_word_then_space(&mut engine, typed("hello"));
     assert_eq!(
         type_word_then_space(&mut engine, ambiguous_word()),
-        vec![Action::Backspace { count: 4 }, Action::SwitchLayout(Layout::EN), Action::Type("her ".into())]
+        conversion(4, Layout::EN, "her ")
     );
 }
 
 #[test]
-fn the_previous_words_language_survives_enter() {
+fn the_previous_words_layout_survives_enter() {
     let mut engine = test_engine();
     type_word_then_space(&mut engine, typed("hello"));
     engine.handle(Event::Enter);
     assert_eq!(
         type_word_then_space(&mut engine, ambiguous_word()),
-        vec![Action::Backspace { count: 4 }, Action::SwitchLayout(Layout::EN), Action::Type("her ".into())]
+        conversion(4, Layout::EN, "her ")
     );
 }
 
 #[test]
-fn a_click_or_a_foreground_change_clears_the_previous_words_language() {
+fn a_click_or_a_foreground_change_clears_the_previous_words_layout() {
     for clear in [Event::MouseClick, Event::ForegroundChange] {
         let mut engine = test_engine();
         type_word_then_space(&mut engine, typed("hello"));
         engine.handle(clear);
         assert_eq!(type_word_then_space(&mut engine, ambiguous_word()), vec![], "after {clear:?}");
     }
+}
+
+#[test]
+fn a_word_ended_by_enter_sets_the_previous_words_layout() {
+    let mut engine = test_engine();
+    type_keys(&mut engine, typed("hello"));
+    engine.handle(Event::Enter);
+    assert_eq!(type_word_then_space(&mut engine, ambiguous_word()), conversion(4, Layout::EN, "her "));
 }

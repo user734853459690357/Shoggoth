@@ -31,7 +31,7 @@ thread_local! {
 
 /// The installed hooks. Dropping it removes them.
 pub struct Hook {
-    keyboard: HHOOK,
+    keyboard: Option<HHOOK>,
     mouse: Option<HHOOK>,
     foreground: Option<HWINEVENTHOOK>,
 }
@@ -42,10 +42,10 @@ pub fn install(events: Events) -> windows::core::Result<Hook> {
     STATE.with_borrow_mut(|state| {
         *state = Some(State { events, caps_lock, caps_lock_held: false })
     });
-    let mut hook = Hook { keyboard: HHOOK::default(), mouse: None, foreground: None };
+    let mut hook = Hook { keyboard: None, mouse: None, foreground: None };
     // Built up one hook at a time, so a failure drops (and removes) the ones
     // already installed.
-    hook.keyboard = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_callback), None, 0) }?;
+    hook.keyboard = Some(unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_callback), None, 0) }?);
     hook.mouse = Some(unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_callback), None, 0) }?);
     let foreground = unsafe {
         SetWinEventHook(
@@ -70,11 +70,8 @@ impl Drop for Hook {
         if let Some(foreground) = self.foreground {
             let _ = unsafe { UnhookWinEvent(foreground) };
         }
-        if let Some(mouse) = self.mouse {
-            let _ = unsafe { UnhookWindowsHookEx(mouse) };
-        }
-        if !self.keyboard.is_invalid() {
-            let _ = unsafe { UnhookWindowsHookEx(self.keyboard) };
+        for hook in [self.mouse, self.keyboard].into_iter().flatten() {
+            let _ = unsafe { UnhookWindowsHookEx(hook) };
         }
         STATE.with_borrow_mut(|state| *state = None);
     }
@@ -137,7 +134,7 @@ fn on_key(state: &mut State, key: &KBDLLHOOKSTRUCT, down: bool) {
         }
         state.caps_lock_held = down;
     }
-    if !down {
+    if !down || is_modifier(vk) {
         return;
     }
     // Modifiers are read as they are now, not tracked from their own events,
@@ -153,45 +150,34 @@ fn on_key(state: &mut State, key: &KBDLLHOOKSTRUCT, down: bool) {
         || held(VK_RWIN)
         || (right_alt && !altgr)
         || (held(VK_CONTROL) && !altgr);
-    if is_modifier(vk) {
-        return;
-    }
-    if chord {
+    let event = match vk {
         // Ctrl, Alt and Win chords are commands (Ctrl+V, Ctrl+Backspace,
         // Win+Space...), and may move the caret or change the text.
-        state.events.send(Event::Reset);
-        return;
-    }
-    let event = match vk {
-        // AltGr+Space is neither a command nor a word's end.
-        VK_SPACE if altgr => return,
-        VK_SPACE => Event::Space,
+        _ if chord => Event::Reset,
+        VK_SPACE if !altgr => Event::Space,
         VK_RETURN => Event::Enter,
         VK_TAB => Event::Tab,
         VK_BACK => Event::Backspace,
-        // With or without Shift: moving the caret or selecting loses the word.
-        VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_HOME | VK_END | VK_PRIOR | VK_NEXT | VK_DELETE | VK_ESCAPE => {
-            Event::Reset
-        }
-        _ => return on_character_key(state, key, vk, layout, altgr, held(VK_SHIFT)),
+        // A key that types a character joins the word, AltGr ones included,
+        // when the active Layout is one Shoggoth knows.
+        _ if types_a_character(vk) => match layout {
+            Some(layout) => Event::Key(Keystroke {
+                layout,
+                vk: vk.0,
+                scan_code: key.scanCode as u16,
+                shift: held(VK_SHIFT),
+                caps_lock: state.caps_lock,
+                altgr,
+            }),
+            None => Event::Reset,
+        },
+        // Anything else may move the caret, select, or move the focus without
+        // a click: arrows (with or without Shift), Home, End, PgUp, PgDn,
+        // Delete, Esc, but also F6, the Apps key, AltGr+Space, or a character
+        // another program injects (VK_PACKET). The word is dropped.
+        _ => Event::Reset,
     };
     state.events.send(event);
-}
-
-/// A key that may type a character, AltGr ones included: it joins the word.
-fn on_character_key(state: &State, key: &KBDLLHOOKSTRUCT, vk: VIRTUAL_KEY, layout: Option<Layout>, altgr: bool, shift: bool) {
-    if !types_a_character(vk) {
-        return;
-    }
-    let Some(layout) = layout else { return };
-    state.events.send(Event::Key(Keystroke {
-        layout,
-        vk: vk.0,
-        scan_code: key.scanCode as u16,
-        shift,
-        caps_lock: state.caps_lock,
-        altgr,
-    }));
 }
 
 /// Letters, digits, the punctuation keys (which are letters under uk) and the

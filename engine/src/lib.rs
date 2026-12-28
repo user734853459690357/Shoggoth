@@ -46,9 +46,10 @@ pub enum Event {
     Tab,
     /// Removes the last keystroke from the word, if there is one.
     Backspace,
-    /// A key or chord that moves the caret or acts on text: Ctrl, Alt or Win
-    /// chords, arrows (with or without Shift), Home, End, PgUp, PgDn, Delete
-    /// and Esc. Drops the word without converting it.
+    /// A key or chord that may move the caret, select or change the text: Ctrl,
+    /// Alt or Win chords, arrows (with or without Shift), Home, End, PgUp,
+    /// PgDn, Delete, Esc and any other key that types no character. Drops the
+    /// word without converting it.
     Reset,
     /// A mouse click anywhere. Drops the word without converting it.
     MouseClick,
@@ -105,14 +106,14 @@ pub struct Engine {
     ports: Ports,
     /// The keystrokes of the word being typed.
     word: Vec<Keystroke>,
-    /// The language of the previous word in this text: the tie-break context.
+    /// The Layout of the previous word in this text: the tie-break context.
     /// Survives Space and Enter; a click or a foreground change clears it.
-    previous: Option<Layout>,
+    previous_word_layout: Option<Layout>,
 }
 
 impl Engine {
     pub fn new(ports: Ports) -> Self {
-        Engine { ports, word: Vec::new(), previous: None }
+        Engine { ports, word: Vec::new(), previous_word_layout: None }
     }
 
     /// Reacts to one event and returns what the shell should do, in order.
@@ -130,30 +131,38 @@ impl Engine {
                 self.word.pop();
                 Vec::new()
             }
-            Event::Enter | Event::Tab | Event::Reset => {
+            Event::Enter | Event::Tab => {
+                // Ended, but never converted: the word keeps the Layout it was typed in.
+                if let Some(key) = self.word.last() {
+                    self.previous_word_layout = Some(key.layout);
+                }
+                self.word.clear();
+                Vec::new()
+            }
+            Event::Reset => {
                 self.word.clear();
                 Vec::new()
             }
             Event::MouseClick | Event::ForegroundChange => {
                 self.word.clear();
-                self.previous = None;
+                self.previous_word_layout = None;
                 Vec::new()
             }
         }
     }
 
     /// The Auto-conversion for a word just ended with Space (already typed).
-    /// Records the language the word ends up in as the tie-break context.
+    /// Records the Layout the word ends up in as the tie-break context.
     fn auto_convert(&mut self, word: &[Keystroke]) -> Vec<Action> {
         let Some(current) = word.last().map(|key| key.layout) else { return Vec::new() };
-        let previous = self.previous.replace(current);
+        let previous = self.previous_word_layout.replace(current);
         let Some(other) = Layout::ALL.into_iter().find(|&layout| layout != current) else { return Vec::new() };
         let typed = self.ports.renderer.render(word, current);
         let candidate = self.ports.renderer.render(word, other);
         if !detector::should_convert(&typed, current, &candidate, other, previous) {
             return Vec::new();
         }
-        self.previous = Some(other);
+        self.previous_word_layout = Some(other);
         vec![
             // The word and the space after it.
             Action::Backspace { count: typed.chars().count() + 1 },

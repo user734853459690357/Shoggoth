@@ -2,7 +2,7 @@
 //!
 //! A placeholder until the Detector rules (#15) and Language packs (#14): it
 //! converts when the other Candidate is in a small starter word list and the
-//! typed one isn't. When both are, the previous word's language breaks the tie.
+//! typed one isn't. When both are, the previous word's Layout breaks the tie.
 
 use crate::Layout;
 
@@ -31,12 +31,12 @@ fn is_known(word: &str, layout: Layout) -> bool {
 
 /// Whether to replace `typed` (rendered under the active Layout) with
 /// `candidate` (rendered under the other Layout). Each is scored without its
-/// own leading and trailing punctuation. `previous` is the previous word's
-/// language, if there is one in this text.
-pub fn should_convert(typed: &str, current: Layout, candidate: &str, other: Layout, previous: Option<Layout>) -> bool {
+/// own leading and trailing punctuation. `previous_word_layout` is the Layout
+/// of the previous word in this text, if there is one.
+pub fn should_convert(typed: &str, current: Layout, candidate: &str, other: Layout, previous_word_layout: Option<Layout>) -> bool {
     match (is_known(typed, current), is_known(candidate, other)) {
         (false, true) => true,
-        (true, true) => previous == Some(other),
+        (true, true) => previous_word_layout == Some(other),
         _ => false,
     }
 }
