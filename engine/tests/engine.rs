@@ -1,7 +1,7 @@
 mod common;
 
-use common::{TestKeyTables, test_engine, typed, typed_on};
-use shoggoth_engine::{Event, Layout, Renderer};
+use common::{TestKeyTables, test_engine, type_word_then_space, typed, typed_on};
+use shoggoth_engine::{Action, Layout, Renderer};
 
 /// Guards the fake renderer against drift: these renderings are what Windows
 /// types for the same keys (examples from issues #5 and the spike, #6).
@@ -20,10 +20,29 @@ fn test_key_tables_type_what_windows_types() {
 #[test]
 fn a_word_typed_in_its_correct_layout_is_left_alone() {
     let mut engine = test_engine();
-    let mut actions = Vec::new();
-    for key in typed("hello") {
-        actions.extend(engine.handle(Event::Key(key)));
-    }
-    actions.extend(engine.handle(Event::Space));
-    assert_eq!(actions, vec![]);
+    assert_eq!(type_word_then_space(&mut engine, typed("hello")), vec![]);
+}
+
+#[test]
+fn a_uk_word_typed_on_en_is_converted_to_uk() {
+    let mut engine = test_engine();
+    let actions = type_word_then_space(&mut engine, typed("ghbdsn"));
+    assert_eq!(
+        actions,
+        vec![
+            Action::Backspace { count: 7 }, // the word and its space
+            Action::SwitchLayout(Layout::UK),
+            Action::Type("привіт ".into()),
+        ]
+    );
+}
+
+#[test]
+fn an_en_word_typed_on_uk_is_converted_to_en() {
+    let mut engine = test_engine();
+    let actions = type_word_then_space(&mut engine, typed_on(Layout::UK, "руддщ"));
+    assert_eq!(
+        actions,
+        vec![Action::Backspace { count: 6 }, Action::SwitchLayout(Layout::EN), Action::Type("hello ".into())]
+    );
 }

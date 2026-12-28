@@ -7,7 +7,7 @@
 
 #![allow(dead_code)] // each test binary uses a different subset
 
-use shoggoth_engine::{Engine, Keystroke, Layout, ListStore, PasswordField, PasswordFieldCheck, Ports, Renderer};
+use shoggoth_engine::{Action, Engine, Event, Keystroke, Layout, ListStore, PasswordField, PasswordFieldCheck, Ports, Renderer};
 
 /// One physical key: its virtual-key code, then the character it types under
 /// each Layout without Shift, with Shift, and with AltGr (`None`: nothing).
@@ -103,7 +103,7 @@ pub fn typed_on(layout: Layout, text: &str) -> Vec<Keystroke> {
                 for altgr in [false, true] {
                     for shift in [false, true] {
                         // Scan codes are left 0: only the real renderer reads them.
-                        let ks = Keystroke { vk: key.vk, scan_code: 0, shift, caps_lock: false, altgr };
+                        let ks = Keystroke { layout, vk: key.vk, scan_code: 0, shift, caps_lock: false, altgr };
                         if render_key(key, &ks, layout) == Some(c) {
                             return ks;
                         }
@@ -151,4 +151,14 @@ pub fn test_engine() -> Engine {
         password_field: Box::new(FakePasswordField(PasswordField::No)),
         lists: Box::new(FakeLists::default()),
     })
+}
+
+/// Types each keystroke, then Space, and returns every action the Engine asked for.
+pub fn type_word_then_space(engine: &mut Engine, keys: Vec<Keystroke>) -> Vec<Action> {
+    let mut actions = Vec::new();
+    for key in keys {
+        actions.extend(engine.handle(Event::Key(key)));
+    }
+    actions.extend(engine.handle(Event::Space));
+    actions
 }
