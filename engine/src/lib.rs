@@ -38,7 +38,26 @@ pub struct Keystroke {
 pub enum Event {
     /// A key that types a character.
     Key(Keystroke),
+    /// Ends the word and triggers Auto-conversion.
     Space,
+    /// Ends the word without converting it.
+    Enter,
+    /// Ends the word without converting it. It may move to other text (a
+    /// form's next field), so the tie-break context is cleared too.
+    Tab,
+    /// Removes the last keystroke from the word, if there is one.
+    Backspace,
+    /// A key or chord that may move the caret, select or change the text: Ctrl,
+    /// Alt or Win chords, arrows (with or without Shift), Home, End, PgUp,
+    /// PgDn, Delete, Esc and any other key that types no character. Drops the
+    /// word without converting it, and the tie-break context.
+    Reset,
+    /// A mouse click anywhere. Drops the word without converting it, and the
+    /// tie-break context.
+    MouseClick,
+    /// Another window came to the foreground. Drops the word without
+    /// converting it, and the tie-break context.
+    ForegroundChange,
 }
 
 /// Something the Win32 shell should do. A Conversion is three actions, in
@@ -89,11 +108,15 @@ pub struct Engine {
     ports: Ports,
     /// The keystrokes of the word being typed.
     word: Vec<Keystroke>,
+    /// The Layout of the previous word in this text: the tie-break context.
+    /// Survives Space and Enter; Tab, a Reset, a click or a foreground change
+    /// clears it.
+    previous_word_layout: Option<Layout>,
 }
 
 impl Engine {
     pub fn new(ports: Ports) -> Self {
-        Engine { ports, word: Vec::new() }
+        Engine { ports, word: Vec::new(), previous_word_layout: None }
     }
 
     /// Reacts to one event and returns what the shell should do, in order.
@@ -107,18 +130,41 @@ impl Engine {
                 let word = std::mem::take(&mut self.word);
                 self.auto_convert(&word)
             }
+            Event::Backspace => {
+                self.word.pop();
+                Vec::new()
+            }
+            Event::Enter => {
+                // Ended, but never converted: the word keeps the Layout it was typed in.
+                if let Some(key) = self.word.last() {
+                    self.previous_word_layout = Some(key.layout);
+                }
+                self.word.clear();
+                Vec::new()
+            }
+            // Each may leave the text (a form's next field, another browser
+            // tab), so the previous word's Layout no longer applies. Clearing
+            // it only skips a tie-break; keeping it could convert wrongly.
+            Event::Tab | Event::Reset | Event::MouseClick | Event::ForegroundChange => {
+                self.word.clear();
+                self.previous_word_layout = None;
+                Vec::new()
+            }
         }
     }
 
     /// The Auto-conversion for a word just ended with Space (already typed).
-    fn auto_convert(&self, word: &[Keystroke]) -> Vec<Action> {
+    /// Records the Layout the word ends up in as the tie-break context.
+    fn auto_convert(&mut self, word: &[Keystroke]) -> Vec<Action> {
         let Some(current) = word.last().map(|key| key.layout) else { return Vec::new() };
+        let previous = self.previous_word_layout.replace(current);
         let Some(other) = Layout::ALL.into_iter().find(|&layout| layout != current) else { return Vec::new() };
         let typed = self.ports.renderer.render(word, current);
         let candidate = self.ports.renderer.render(word, other);
-        if !detector::should_convert(&typed, current, &candidate, other) {
+        if !detector::should_convert(&typed, current, &candidate, other, previous) {
             return Vec::new();
         }
+        self.previous_word_layout = Some(other);
         vec![
             // The word and the space after it.
             Action::Backspace { count: typed.chars().count() + 1 },

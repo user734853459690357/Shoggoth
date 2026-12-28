@@ -1,14 +1,16 @@
-//! The `WH_KEYBOARD_LL` hook, on the main thread.
+//! The hooks, on the main thread: `WH_KEYBOARD_LL` for keys, `WH_MOUSE_LL` for
+//! clicks, and a WinEvent hook for foreground-window changes.
 //!
-//! The callback must return quickly, or Windows silently removes the hook
-//! (`LowLevelHooksTimeout`). So it only tracks modifier state, turns a key
-//! press into an Engine [`Event`] and hands it to the worker; it never renders,
-//! scores or injects. Never set a breakpoint here: log instead.
+//! The low-level callbacks must return quickly, or Windows silently removes
+//! the hook (`LowLevelHooksTimeout`). So they only track modifier state, turn
+//! what happened into an Engine [`Event`] and hand it to the worker; they
+//! never render, score or inject. Never set a breakpoint here: log instead.
 
 use std::cell::RefCell;
 
 use shoggoth_engine::{Event, Keystroke, Layout};
-use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -27,27 +29,86 @@ thread_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 
-/// The installed hook. Dropping it removes the hook.
-pub struct Hook(HHOOK);
+/// The installed hooks. Dropping it removes them.
+pub struct Hook {
+    keyboard: Option<HHOOK>,
+    mouse: Option<HHOOK>,
+    foreground: Option<HWINEVENTHOOK>,
+}
 
-/// Installs the hook on this thread, which must run a message loop.
+/// Installs the hooks on this thread, which must run a message loop.
 pub fn install(events: Events) -> windows::core::Result<Hook> {
     let caps_lock = unsafe { GetKeyState(VK_CAPITAL.0.into()) } & 1 != 0;
     STATE.with_borrow_mut(|state| {
         *state = Some(State { events, caps_lock, caps_lock_held: false })
     });
-    let hook = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(callback), None, 0) }?;
-    Ok(Hook(hook))
+    let mut hook = Hook { keyboard: None, mouse: None, foreground: None };
+    // Built up one hook at a time, so a failure drops (and removes) the ones
+    // already installed.
+    hook.keyboard = Some(unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_callback), None, 0) }?);
+    hook.mouse = Some(unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_callback), None, 0) }?);
+    let foreground = unsafe {
+        SetWinEventHook(
+            EVENT_SYSTEM_FOREGROUND,
+            EVENT_SYSTEM_FOREGROUND,
+            None,
+            Some(foreground_callback),
+            0,
+            0,
+            WINEVENT_OUTOFCONTEXT,
+        )
+    };
+    if foreground.is_invalid() {
+        return Err(windows::core::Error::from_thread());
+    }
+    hook.foreground = Some(foreground);
+    Ok(hook)
 }
 
 impl Drop for Hook {
     fn drop(&mut self) {
-        let _ = unsafe { UnhookWindowsHookEx(self.0) };
+        if let Some(foreground) = self.foreground {
+            let _ = unsafe { UnhookWinEvent(foreground) };
+        }
+        for hook in [self.mouse, self.keyboard].into_iter().flatten() {
+            let _ = unsafe { UnhookWindowsHookEx(hook) };
+        }
         STATE.with_borrow_mut(|state| *state = None);
     }
 }
 
-unsafe extern "system" fn callback(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+fn send(event: Event) {
+    STATE.with_borrow(|state| {
+        if let Some(state) = state {
+            state.events.send(event);
+        }
+    });
+}
+
+/// A click anywhere may move the caret, so the word is dropped.
+unsafe extern "system" fn mouse_callback(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32
+        && matches!(wparam.0 as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN)
+    {
+        send(Event::MouseClick);
+    }
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+/// Runs from this thread's message loop (`WINEVENT_OUTOFCONTEXT`).
+unsafe extern "system" fn foreground_callback(
+    _hook: HWINEVENTHOOK,
+    _event: u32,
+    _window: HWND,
+    _object: i32,
+    _child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    send(Event::ForegroundChange);
+}
+
+unsafe extern "system" fn keyboard_callback(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
         let key = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
         // Shoggoth's own injected keys never reach the Engine, so it never
@@ -73,7 +134,7 @@ fn on_key(state: &mut State, key: &KBDLLHOOKSTRUCT, down: bool) {
         }
         state.caps_lock_held = down;
     }
-    if !down {
+    if !down || is_modifier(vk) {
         return;
     }
     // Modifiers are read as they are now, not tracked from their own events,
@@ -89,30 +150,47 @@ fn on_key(state: &mut State, key: &KBDLLHOOKSTRUCT, down: bool) {
         || held(VK_RWIN)
         || (right_alt && !altgr)
         || (held(VK_CONTROL) && !altgr);
-    if vk == VK_SPACE {
-        // Win+Space, Alt+Space and the like are commands, not a word's end.
-        // Other chords and keys reset the word once the word boundaries (#17)
-        // arrive; until then they are not forwarded.
-        if !chord && !altgr {
-            state.events.send(Event::Space);
-        }
-        return;
-    }
-    if chord || !types_a_character(vk) {
-        return;
-    }
-    let Some(layout) = layout else { return };
-    state.events.send(Event::Key(Keystroke {
-        layout,
-        vk: vk.0,
-        scan_code: key.scanCode as u16,
-        shift: held(VK_SHIFT),
-        caps_lock: state.caps_lock,
-        altgr,
-    }));
+    let event = match vk {
+        // Ctrl, Alt and Win chords are commands (Ctrl+V, Ctrl+Backspace,
+        // Win+Space...), and may move the caret or change the text.
+        _ if chord => Event::Reset,
+        VK_SPACE if !altgr => Event::Space,
+        VK_RETURN => Event::Enter,
+        VK_TAB => Event::Tab,
+        VK_BACK => Event::Backspace,
+        // A key that types a character joins the word, AltGr ones included,
+        // when the active Layout is one Shoggoth knows.
+        _ if types_a_character(vk) => match layout {
+            Some(layout) => Event::Key(Keystroke {
+                layout,
+                vk: vk.0,
+                scan_code: key.scanCode as u16,
+                shift: held(VK_SHIFT),
+                caps_lock: state.caps_lock,
+                altgr,
+            }),
+            None => Event::Reset,
+        },
+        // Anything else may move the caret, select, or move the focus without
+        // a click: arrows (with or without Shift), Home, End, PgUp, PgDn,
+        // Delete, Esc, but also F6, the Apps key, AltGr+Space, or a character
+        // another program injects (VK_PACKET). The word is dropped.
+        _ => Event::Reset,
+    };
+    state.events.send(event);
 }
 
-/// Letters, digits and the punctuation keys (which are letters under uk).
+/// Letters, digits, the punctuation keys (which are letters under uk) and the
+/// numeric keypad's digits and operators.
 fn types_a_character(vk: VIRTUAL_KEY) -> bool {
-    matches!(vk.0, 0x30..=0x39 | 0x41..=0x5A | 0xBA..=0xC0 | 0xDB..=0xDF | 0xE2)
+    matches!(vk.0, 0x30..=0x39 | 0x41..=0x5A | 0x60..=0x6B | 0x6D..=0x6F | 0xBA..=0xC0 | 0xDB..=0xDF | 0xE2)
+}
+
+/// Shift, Ctrl, Alt, Win and the lock keys: pressed alone, they leave the word as it is.
+fn is_modifier(vk: VIRTUAL_KEY) -> bool {
+    matches!(
+        vk,
+        VK_SHIFT | VK_LSHIFT | VK_RSHIFT | VK_CONTROL | VK_LCONTROL | VK_RCONTROL | VK_MENU | VK_LMENU | VK_RMENU
+            | VK_LWIN | VK_RWIN | VK_CAPITAL | VK_NUMLOCK | VK_SCROLL
+    )
 }

@@ -153,12 +153,20 @@ pub fn test_engine() -> Engine {
     })
 }
 
+/// Types each keystroke and returns every action the Engine asked for.
+pub fn type_keys(engine: &mut Engine, keys: Vec<Keystroke>) -> Vec<Action> {
+    keys.into_iter().flat_map(|key| engine.handle(Event::Key(key))).collect()
+}
+
 /// Types each keystroke, then Space, and returns every action the Engine asked for.
 pub fn type_word_then_space(engine: &mut Engine, keys: Vec<Keystroke>) -> Vec<Action> {
-    let mut actions = Vec::new();
-    for key in keys {
-        actions.extend(engine.handle(Event::Key(key)));
-    }
+    let mut actions = type_keys(engine, keys);
     actions.extend(engine.handle(Event::Space));
     actions
+}
+
+/// The actions of a Conversion: `backspaces` (the word and its space), a
+/// Layout switch to `layout`, then `text`.
+pub fn conversion(backspaces: usize, layout: Layout, text: &str) -> Vec<Action> {
+    vec![Action::Backspace { count: backspaces }, Action::SwitchLayout(layout), Action::Type(text.into())]
 }
