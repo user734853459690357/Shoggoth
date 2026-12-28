@@ -138,14 +138,26 @@ fn the_previous_words_layout_survives_enter() {
     );
 }
 
+/// Each of these may move the caret into other text (a form's next field,
+/// another browser tab), where the previous word's Layout says nothing.
+const CONTEXT_CLEARS: [Event; 4] = [Event::Tab, Event::Reset, Event::MouseClick, Event::ForegroundChange];
+
 #[test]
-fn a_click_or_a_foreground_change_clears_the_previous_words_layout() {
-    for clear in [Event::MouseClick, Event::ForegroundChange] {
+fn leaving_the_text_clears_the_previous_words_layout() {
+    for clear in CONTEXT_CLEARS {
         let mut engine = test_engine();
         type_word_then_space(&mut engine, typed("hello"));
         engine.handle(clear);
         assert_eq!(type_word_then_space(&mut engine, ambiguous_word()), vec![], "after {clear:?}");
     }
+}
+
+#[test]
+fn a_word_ended_by_tab_does_not_set_the_previous_words_layout() {
+    let mut engine = test_engine();
+    type_keys(&mut engine, typed("hello"));
+    engine.handle(Event::Tab);
+    assert_eq!(type_word_then_space(&mut engine, ambiguous_word()), vec![]);
 }
 
 #[test]

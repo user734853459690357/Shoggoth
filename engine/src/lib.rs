@@ -42,19 +42,21 @@ pub enum Event {
     Space,
     /// Ends the word without converting it.
     Enter,
-    /// Ends the word without converting it.
+    /// Ends the word without converting it. It may move to other text (a
+    /// form's next field), so the tie-break context is cleared too.
     Tab,
     /// Removes the last keystroke from the word, if there is one.
     Backspace,
     /// A key or chord that may move the caret, select or change the text: Ctrl,
     /// Alt or Win chords, arrows (with or without Shift), Home, End, PgUp,
     /// PgDn, Delete, Esc and any other key that types no character. Drops the
-    /// word without converting it.
+    /// word without converting it, and the tie-break context.
     Reset,
-    /// A mouse click anywhere. Drops the word without converting it.
+    /// A mouse click anywhere. Drops the word without converting it, and the
+    /// tie-break context.
     MouseClick,
     /// Another window came to the foreground. Drops the word without
-    /// converting it.
+    /// converting it, and the tie-break context.
     ForegroundChange,
 }
 
@@ -107,7 +109,8 @@ pub struct Engine {
     /// The keystrokes of the word being typed.
     word: Vec<Keystroke>,
     /// The Layout of the previous word in this text: the tie-break context.
-    /// Survives Space and Enter; a click or a foreground change clears it.
+    /// Survives Space and Enter; Tab, a Reset, a click or a foreground change
+    /// clears it.
     previous_word_layout: Option<Layout>,
 }
 
@@ -131,7 +134,7 @@ impl Engine {
                 self.word.pop();
                 Vec::new()
             }
-            Event::Enter | Event::Tab => {
+            Event::Enter => {
                 // Ended, but never converted: the word keeps the Layout it was typed in.
                 if let Some(key) = self.word.last() {
                     self.previous_word_layout = Some(key.layout);
@@ -139,11 +142,10 @@ impl Engine {
                 self.word.clear();
                 Vec::new()
             }
-            Event::Reset => {
-                self.word.clear();
-                Vec::new()
-            }
-            Event::MouseClick | Event::ForegroundChange => {
+            // Each may leave the text (a form's next field, another browser
+            // tab), so the previous word's Layout no longer applies. Clearing
+            // it only skips a tie-break; keeping it could convert wrongly.
+            Event::Tab | Event::Reset | Event::MouseClick | Event::ForegroundChange => {
                 self.word.clear();
                 self.previous_word_layout = None;
                 Vec::new()
