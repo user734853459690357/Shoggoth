@@ -1,0 +1,8 @@
+[package]
+name = "shoggoth-engine"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Shoggoth's Windows-free core: input events in, actions out."
+
+[dependencies]
